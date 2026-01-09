@@ -1,0 +1,48 @@
+name: Tembus Langit Ultimate Sync
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  distribute-and-run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Master Code
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+
+      - name: Power Sync
+        env:
+          ALL_SECRETS: ${{ toJson(secrets) }}
+          REPO_NAME: ${{ github.event.repository.name }}
+        run: |
+          echo "$ALL_SECRETS" | jq -r 'to_entries[] | select(.key | startswith("TOKEN_BOT_")) | "\(.key)=\(.value)"' | while read -r line; do
+            TOKEN_NAME=$(echo $line | cut -d '=' -f 1)
+            TOKEN_VALUE=$(echo $line | cut -d '=' -f 2)
+            INDEX=$(echo $TOKEN_NAME | grep -o '[0-9]\+')
+            BOT_USER="bot${INDEX}"
+
+            echo "🚀 Memproses $BOT_USER..."
+
+            # 1. Buat repo di akun bot jika belum ada
+            curl -X POST -H "Authorization: token $TOKEN_VALUE" \
+              -H "Accept: application/vnd.github.v3+json" \
+              https://api.github.com/user/repos \
+              -d "{\"name\":\"$REPO_NAME\", \"private\":false}" || echo "Repo sudah ada."
+
+            # 2. Push/Update kode (Menimpa file lama secara paksa)
+            TARGET_REPO="https://${TOKEN_VALUE}@github.com/${BOT_USER}/${REPO_NAME}.git"
+            git push $TARGET_REPO main --force
+
+            # 3. Pemicu Bot agar langsung jalan
+            sleep 5
+            curl -X POST -H "Authorization: token $TOKEN_VALUE" \
+              -H "Accept: application/vnd.github.v3+json" \
+              https://api.github.com/repos/${BOT_USER}/${REPO_NAME}/actions/workflows/run-bot.yml/dispatches \
+              -d "{\"ref\":\"main\"}" || echo "Gagal memicu bot."
+
+            echo "✅ $BOT_USER Berhasil di-update!"
+          done
